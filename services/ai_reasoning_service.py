@@ -1,20 +1,23 @@
-from vertexai.preview import agents
 from google.cloud import aiplatform
+import os
 
+# Initialize Vertex AI
+aiplatform.init(
+    project=os.getenv("PROJECT_ID"),
+    location="us-central1"
+)
 
-## Temp
-def create_threat_agent():
-    """Example agent using Google ADK"""
-    aiplatform.init(project="your-project-id", location="us-central1")
+def analyze_threat(input_text: str):
+    """
+    Sends user input to a Vertex AI model and returns the response.
+    This bypasses the agent preview module.
+    """
+    # Use the Gemini model directly
+    model = aiplatform.TextModel.from_pretrained("gemini-1.5-pro")
 
-    agent = agents.ReasoningAgent(
-        model="gemini-1.5-pro",
-        system_instruction="You are a threat analysis AI. Evaluate danger and give actionable safety guidance."
+    prediction = model.predict(
+        input_text,
+        temperature=0.2  # optional: adjust creativity
     )
 
-    return agent
-
-def analyze_threat(input_text):
-    agent = create_threat_agent()
-    response = agent.chat(user_message=input_text)
-    return response
+    return prediction.text
