@@ -1,6 +1,6 @@
 # routes/threat_routes.py
 from fastapi import APIRouter, Query
-from services.data_source_service import fetch_events, fetch_real_time_events
+from services.data_source_service import fetch_real_time_events
 from services.ai_reasoning_service import analyze_threat
 from config.firebase_config import db
 
@@ -15,7 +15,7 @@ def process_threats(use_real_time: bool = Query(False, description="Fetch real-t
     - use_real_time (bool): If True, fetch events from real APIs; otherwise, use mock events.
     """
     # Fetch events
-    events = fetch_real_time_events() if use_real_time else fetch_events()
+    events = fetch_real_time_events()
     print("Events fetched:", events)
     saved_events = []
 
