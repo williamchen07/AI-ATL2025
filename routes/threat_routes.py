@@ -1,5 +1,5 @@
 # routes/threat_routes.py
-from fastapi import APIRouter, Query
+from fastapi import APIRouter
 from services.data_source_service import fetch_real_time_events
 from services.ai_reasoning_service import analyze_threat
 from config.firebase_config import db
@@ -7,26 +7,14 @@ from config.firebase_config import db
 router = APIRouter()
 
 @router.post("/process")
-def process_threats(use_real_time: bool = Query(False, description="Fetch real-time events if True")):
+def process_threats():
     """
     Fetches events (mock or real-time), analyzes their threat type, and saves them to Firebase.
-    
-    Parameters:
-    - use_real_time (bool): If True, fetch events from real APIs; otherwise, use mock events.
     """
-    # Fetch events
     events = fetch_real_time_events()
-    print("Events fetched:", events)
     saved_events = []
 
-    if not events:
-        print("No events fetched!")
-    else:
-        print(f"Fetched {len(events)} events.")
-
-    # Process each event
     for event in events:
-        # Use AI to categorize threat type (mock or real analysis)
         try:
             threat_type = analyze_threat(event["text"])
             print(f"Event {event['id']} analyzed as threat type: {threat_type}")
@@ -39,12 +27,14 @@ def process_threats(use_real_time: bool = Query(False, description="Fetch real-t
             doc_ref = db.collection("threats").document(str(event["id"]))
             doc_ref.set({
                 "text": event["text"],
-                "type": threat_type
+                "type": threat_type,
+                "date": event.get("date")
             })
             saved_events.append({
                 "id": event["id"],
                 "text": event["text"],
-                "type": threat_type
+                "type": threat_type,
+                "date": event.get("date")
             })
             print(f"Saved event {event['id']} to Firestore.")
         except Exception as e:
