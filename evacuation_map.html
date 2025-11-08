@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Evacuation Route</title>
+  <style>
+    #map {
+      height: 100vh;
+      width: 100%;
+    }
+  </style>
+  <!-- Replace YOUR_API_KEY with your actual Google Maps JavaScript API key -->
+  <script src="https://maps.googleapis.com/maps/api/js?key=YOUR_API_KEY"></script>
+</head>
+<body>
+  <div id="map"></div>
+
+  <script>
+    async function initMap() {
+      // Fetch evacuation route from FastAPI
+      const response = await fetch("http://127.0.0.1:8000/evacuation/compute-route");
+      const data = await response.json();
+
+      // Default map center: start point
+      const startLatLng = { lat: data.route[0].lat, lng: data.route[0].lon };
+      const map = new google.maps.Map(document.getElementById("map"), {
+        zoom: 14,
+        center: startLatLng
+      });
+
+      // Draw route as polyline
+      const routePath = data.route.map(p => ({ lat: p.lat, lng: p.lon }));
+      const routeLine = new google.maps.Polyline({
+        path: routePath,
+        geodesic: true,
+        strokeColor: "#FF0000",
+        strokeOpacity: 1.0,
+        strokeWeight: 4
+      });
+      routeLine.setMap(map);
+
+      // Add start marker
+      new google.maps.Marker({
+        position: startLatLng,
+        map,
+        title: "You are here",
+        icon: "http://maps.google.com/mapfiles/ms/icons/green-dot.png"
+      });
+
+      // Add safe zone marker
+      const safeZoneLatLng = {
+        lat: data.safe_zone.lat,
+        lng: data.safe_zone.lon
+      };
+      new google.maps.Marker({
+        position: safeZoneLatLng,
+        map,
+        title: data.safe_zone.name,
+        icon: "http://maps.google.com/mapfiles/ms/icons/red-dot.png"
+      });
+
+      // Optional: show threats
+      data.threats_nearby.forEach(threat => {
+        new google.maps.Marker({
+          position: { lat: threat.lat, lng: threat.lon },
+          map,
+          title: threat.type || "Threat",
+          icon: "http://maps.google.com/mapfiles/ms/icons/yellow-dot.png"
+        });
+      });
+    }
+
+    initMap();
+  </script>
+</body>
+</html>
