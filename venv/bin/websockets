@@ -1,4 +1,4 @@
-#!/Users/arnavjain/Docs/AI-ATL2025/venv/bin/python3
+#!/Users/arnavjain/Docs/AI-ATL2025/venv/bin/python3.14
 import sys
 from websockets.cli import main
 if __name__ == '__main__':
