@@ -6,7 +6,7 @@ import os
 THREATS_COLLECTION = "threats"
 
 if not firebase_admin._apps:
-    cred_path = os.path.join(os.getcwd(), "version2.json")  # adjust path if needed
+    cred_path = os.path.join(os.getcwd(), "/Users/williamchen/Documents/GitHub/AI-ATL2025/newCredentials.json")  # adjust path if needed
     cred = credentials.Certificate(cred_path)
     firebase_admin.initialize_app(cred)
 
