@@ -1,92 +1,131 @@
 # services/data_source_service.py
-from typing import List, Dict
 import requests
-import os
-from dotenv import load_dotenv
 import feedparser
-from datetime import datetime
-import socket
+from datetime import datetime, timedelta
+import urllib3
+from dotenv import load_dotenv
+import os
 
 load_dotenv()
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
-NEWS_API_KEY = os.getenv("NEWS_API_KEY")  # Store in .env
+NEWS_API_KEY = os.getenv("NEWS_API_KEY")
 NEWS_ENDPOINT = "https://newsapi.org/v2/everything"
 
-# Atlanta-specific RSS feeds
+# Atlanta Police / GTPD feeds
+ATL_POLICE_FEED = "https://data.atlantaga.gov/resource/3if7-3rjm.json"
+GTPD_RSS_FEED = "https://police.gatech.edu/alerts/feed"
+
+# Local RSS feeds (Atlanta + Georgia Tech + new)
 RSS_FEEDS = [
-    "https://www.wsbtv.com/rss/local/",         # WSB-TV Local
-    "https://www.ajc.com/rss/"                  # Atlanta Journal-Constitution
+    "https://www.ajc.com/rss/feed/",  # Atlanta Journal-Constitution
+    "https://www.wsbtv.com/feed/",    # WSB-TV
+    "https://www.11alive.com/feeds/rssFeed",  # NBC local affiliate
+    "https://news.gatech.edu/rss",    # Georgia Tech News
+    GTPD_RSS_FEED,                    # Georgia Tech Police Alerts
+    "https://www.atlantadailyworld.com/feed",  # Atlanta Daily World
+    "https://www.atlantapd.org/Home/Components/RssFeeds/RssFeed/View?ctID=5&cateIDs=25"  # Atlanta PD
 ]
 
-# Atlanta Police JSON feed (open data)
-POLICE_FEED_URL = "https://opendata.atlantaga.gov/resource/3if7-3rjm.json"
-
-# Mock events as fallback
-mock_events = [
-    {"id": 1, "text": "Gunshots reported near downtown park."},
-    {"id": 2, "text": "Large protest forming in city center."},
-    {"id": 3, "text": "Building fire at 5th Avenue."},
-    {"id": 4, "text": "Suspicious package found near train station."}
-]
-
-def get_local_city() -> str:
-    """Attempt to detect city via IP geolocation."""
+# =====================================
+# 🔹 CITY DETECTION
+# =====================================
+def detect_city_from_ip():
     try:
-        res = requests.get("https://ipinfo.io", timeout=5)
-        data = res.json()
-        return data.get("city", "Atlanta")  # Default to Atlanta
-    except Exception:
+        response = requests.get("https://ipinfo.io/json", timeout=5)
+        data = response.json()
+        city = data.get("city", "Atlanta")
+        print(f"🌍 Detected city: {city}")
+        return city
+    except Exception as e:
+        print("Error detecting city:", e)
         return "Atlanta"
 
-def fetch_rss_events(city: str) -> List[Dict]:
-    """Fetch events from city-specific RSS feeds."""
-    events = []
-    for feed_url in RSS_FEEDS:
+# =====================================
+# 🔹 EVENT TYPE CLASSIFICATION
+# =====================================
+CRIME_KEYWORDS = {
+    "Shooting": ["shooting", "gunfire", "shots fired", "homicide", "firearm"],
+    "Theft": ["theft", "stolen", "robbery", "burglary", "larceny", "shoplifting"],
+    "Suspicion": ["suspicious", "unknown activity", "disturbance", "loitering"]
+}
+
+def classify_event_by_keywords(text: str) -> str:
+    text_lower = text.lower()
+    for category, keywords in CRIME_KEYWORDS.items():
+        for kw in keywords:
+            if kw in text_lower:
+                return category
+    return "Other"
+
+# =====================================
+# 🔹 RSS FEED FETCHER
+# =====================================
+def fetch_local_rss_feeds(city):
+    all_items = []
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; AI-ATL/1.0)"}
+
+    for url in RSS_FEEDS:
         try:
-            feed = feedparser.parse(feed_url)
-            for entry in feed.entries:
-                # Only include entries with the city in title/summary
+            print(f"Fetching RSS feed: {url}")
+            feed = feedparser.parse(requests.get(url, headers=headers, timeout=10).content)
+            for i, entry in enumerate(feed.entries[:10]):
                 text = (entry.get("title") or "") + " " + (entry.get("summary") or "")
-                if city.lower() in text.lower():
-                    events.append({
-                        "id": len(events) + 1,
+                published = entry.get("published", "")
+                if text.strip():
+                    all_items.append({
+                        "id": f"rss-{i}-{url}",
                         "text": text,
-                        "date": getattr(entry, 'published', None)
+                        "source": url,
+                        "published": published,
+                        "type": classify_event_by_keywords(text)
                     })
+            print(f"RSS FETCHED ITEMS ({url}): {len(feed.entries[:10])}")
         except Exception as e:
-            print(f"Error fetching RSS feed {feed_url}: {e}")
-    print(f"RSS events fetched: {len(events)}")
-    return events
+            print(f"Error reading RSS feed {url}: {e}")
+    print(f"Total RSS events fetched: {len(all_items)}")
+    return all_items
 
-def fetch_police_feed(city: str, limit: int = 50) -> List[Dict]:
-    """Fetch recent Atlanta Police incidents via open JSON feed."""
-    events = []
+# =====================================
+# 🔹 ATLANTA POLICE FEED FETCHER
+# =====================================
+def fetch_police_feed():
     try:
-        params = {
-            "$limit": limit,
-            "$order": "date_occurred DESC"
-        }
-        # Bypass SSL cert issues for dev/testing
-        response = requests.get(POLICE_FEED_URL, params=params, verify=False, timeout=5)
-        data = response.json()
-        for i, incident in enumerate(data):
-            desc = incident.get("offense_description", "")
-            loc = incident.get("address", "")
-            text = f"{desc} at {loc}"
-            if city.lower() in text.lower() or True:  # Optional filter
-                events.append({
-                    "id": i + 1,
-                    "text": text,
-                    "date": incident.get("date_occurred")
-                })
+        since_time = (datetime.utcnow() - timedelta(days=1)).isoformat()
+        url = f"{ATL_POLICE_FEED}?$where=date_occurred>='{since_time}'&$limit=50"
+        print("Fetching Atlanta Police feed:", url)
+        response = requests.get(url, verify=False, timeout=10)
+        data = response.json() if response.status_code == 200 else []
     except Exception as e:
-        print(f"Error fetching {city} police JSON feed: {e}")
-    print(f"Police feed events fetched: {len(events)}")
+        print("Error fetching Atlanta Police feed:", e)
+        # fallback mock events
+        data = [
+            {"nature_of_incident": "Mock incident", "address": "Downtown Atlanta", "date_occurred": datetime.utcnow().isoformat()}
+        ]
+
+    events = []
+    for i, item in enumerate(data):
+        desc = (item.get("nature_of_incident", "") + " " + item.get("address", "")).strip()
+        if desc:
+            events.append({
+                "id": f"police-{i}",
+                "text": desc,
+                "source": "Atlanta Police",
+                "published": item.get("date_occurred", ""),
+                "type": classify_event_by_keywords(desc)
+            })
+    print(f"Police incidents fetched: {len(events)}")
     return events
 
-def fetch_newsapi_events(city: str, query: str = "crime OR fire OR shooting", page_size: int = 10) -> List[Dict]:
-    """Fetch NewsAPI articles filtered by city."""
+# =====================================
+# 🔹 NEWSAPI FETCHER
+# =====================================
+def fetch_newsapi_events(city: str, query: str = "crime OR fire OR shooting", page_size: int = 10):
     events = []
+    if not NEWS_API_KEY:
+        print("No NEWS_API_KEY provided; skipping NewsAPI fetch.")
+        return events
+
     try:
         params = {
             "q": f"{query} {city}",
@@ -95,46 +134,33 @@ def fetch_newsapi_events(city: str, query: str = "crime OR fire OR shooting", pa
             "apiKey": NEWS_API_KEY,
             "pageSize": page_size
         }
-        response = requests.get(NEWS_ENDPOINT, params=params, timeout=5)
+        print(f"Fetching NewsAPI events for city: {city}")
+        response = requests.get(NEWS_ENDPOINT, params=params, timeout=10)
         response.raise_for_status()
         data = response.json()
-        for i, article in enumerate(data.get("articles", [])):
-            text = (article.get("title") or "") + " " + (article.get("description") or "")
-            if city.lower() in text.lower():
+        for i, a in enumerate(data.get("articles", [])):
+            text = (a.get("title") or "") + " " + (a.get("description") or "")
+            if text.strip():
                 events.append({
-                    "id": i + 1,
+                    "id": f"news-{i}",
                     "text": text,
-                    "date": article.get("publishedAt")
+                    "source": a.get("source", {}).get("name", ""),
+                    "published": a.get("publishedAt", ""),
+                    "type": classify_event_by_keywords(text)
                 })
     except Exception as e:
         print(f"Error fetching NewsAPI events: {e}")
     print(f"NewsAPI events fetched: {len(events)}")
     return events
 
-def fetch_real_time_events() -> List[Dict]:
-    """Fetch local real-time events, combining RSS, police feed, NewsAPI, or fallback."""
-    city = get_local_city()
-    events = []
-
-    # Pull from multiple sources
-    events.extend(fetch_rss_events(city))
-    events.extend(fetch_police_feed(city))
-    events.extend(fetch_newsapi_events(city))
-
-    # Deduplicate by text
-    unique_texts = set()
-    deduped = []
-    for event in events:
-        if event["text"] not in unique_texts:
-            unique_texts.add(event["text"])
-            deduped.append(event)
-
-    # Sort by date if available, else leave as is
-    deduped.sort(key=lambda x: x.get("date") or datetime.now().isoformat(), reverse=True)
-
-    if not deduped:
-        print("No local events found. Using mock events.")
-        return mock_events
-
-    print(f"Events fetched: {len(deduped)}")
-    return deduped
+# =====================================
+# 🔹 MAIN FETCH FUNCTION
+# =====================================
+def fetch_all_real_events():
+    city = detect_city_from_ip()
+    rss_events = fetch_local_rss_feeds(city)
+    police_events = fetch_police_feed()
+    newsapi_events = fetch_newsapi_events(city)
+    total_events = rss_events + police_events + newsapi_events
+    print(f"💻 Fetched total real events: {len(total_events)}")
+    return total_events
