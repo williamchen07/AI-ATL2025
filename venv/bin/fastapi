@@ -1,4 +1,4 @@
-#!/Users/williamchen/Documents/GitHub/AI-ATL2025/venv/bin/python3.12
+#!/Users/arnavjain/Docs/AI-ATL2025/venv/bin/python3
 import sys
 from fastapi.cli import main
 if __name__ == '__main__':
