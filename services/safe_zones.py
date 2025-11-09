@@ -2,9 +2,9 @@
 from math import radians, cos, sin, asin, sqrt
 
 SAFE_ZONES = [
-    {"name": "Police Station - Midtown", "lat": 33.7901, "lon": -84.3879, "type": "Police Station"},
-    {"name": "Hospital - Downtown", "lat": 33.7589, "lon": -84.3896, "type": "Hospital"},
-    {"name": "Mall - Buckhead", "lat": 33.8443, "lon": -84.3733, "type": "Public"},
+    {"name": "GT Police Station - Georgia Tech", "lat": 33.7811, "lon": -84.4037, "type": "Police Station"},
+    {"name": "Emory Hospital - Midtown", "lat": 33.76867, "lon": -84.38688, "type": "Hospital"},
+    {"name": "Fire Station - Buckhead", "lat": 33.8465, "lon": -84.3620, "type": "Public"},
 
 ]
 

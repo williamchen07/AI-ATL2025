@@ -24,24 +24,58 @@ def reset_threats_collection():
     print("Firestore threats collection reset complete.")
 
 # =====================================
-# 🔹 SIMPLE THREAT CLASSIFIER
+# 🔹 IMPROVED THREAT CLASSIFIER (NO "Other")
 # =====================================
 def classify_threat(text: str) -> str:
-    """Classifies the event text into Shooting, Theft, Suspicion, or Other."""
+    """
+    Classifies the event text into appropriate threat categories.
+    Returns specific threat types, defaults to "Suspicion" instead of "Other"
+    """
     text_lower = text.lower()
-    if any(word in text_lower for word in ["shooting", "gun", "firearm", "shot", "shoot"]):
+    
+    # Check for bomb threats first (highest priority)
+    if any(word in text_lower for word in ["bomb", "explosive", "bombing", "detonation", "device"]):
+        return "Bomb Threat"
+    
+    # Check for shooting
+    if any(word in text_lower for word in ["shooting", "gun", "firearm", "shot", "shoot", "gunfire", "gunshot"]):
         return "Shooting"
-    elif any(word in text_lower for word in ["theft", "stolen", "robbery", "burglary", "shoplifting"]):
+    
+    # Check for robbery (before theft, as it's more specific)
+    if any(word in text_lower for word in ["robbery", "armed robbery", "holdup", "stick up", "rob"]):
+        return "Robbery"
+    
+    # Check for assault/violence
+    if any(word in text_lower for word in ["assault", "fight", "attack", "violence", "battery", "beating", "stabbing"]):
+        return "Assault"
+    
+    # Check for theft (after robbery)
+    if any(word in text_lower for word in ["theft", "stolen", "burglary", "shoplifting", "steal", "break-in", "larceny"]):
         return "Theft"
-    elif any(word in text_lower for word in ["suspicious", "vandalism", "assault", "fight", "attack"]):
+    
+    # Check for vandalism specifically
+    if any(word in text_lower for word in ["vandalism", "vandalize", "graffiti", "property damage", "defacement"]):
+        return "Vandalism"
+    
+    # Check for suspicious activity (DEFAULT instead of "Other")
+    if any(word in text_lower for word in ["suspicious", "suspect behavior", "loitering", "prowler", "trespassing"]):
         return "Suspicion"
-    else:
-        return "Other"
+    
+    # Default to Suspicion instead of "Other"
+    return "Suspicion"
 
 # =====================================
 # 🔹 SAVE TO FIRESTORE
 # =====================================
 def save_threat(text: str, threat_type: str = "Unknown", lat=None, lon=None, severity=None, neighborhood=None, source=None):
+    # If threat_type is Unknown, classify it
+    if threat_type == "Unknown" or not threat_type:
+        threat_type = classify_threat(text)
+    
+    # If severity is not provided, assign based on threat type
+    if severity is None:
+        severity = get_severity_for_threat_type(threat_type)
+    
     doc_ref = db.collection("threats").add({
         "text": text,
         "type": threat_type,
@@ -54,3 +88,16 @@ def save_threat(text: str, threat_type: str = "Unknown", lat=None, lon=None, sev
     })
     return threat_type
 
+def get_severity_for_threat_type(threat_type: str) -> int:
+    """Return severity level (1-5) based on threat type"""
+    severity_map = {
+        "Bomb Threat": 5,
+        "Shooting": 5,
+        "Robbery": 4,
+        "Assault": 4,
+        "Theft": 3,
+        "Suspicion": 2,
+        "Vandalism": 1,
+        "Unknown": 2  # Default to suspicion level
+    }
+    return severity_map.get(threat_type, 2)

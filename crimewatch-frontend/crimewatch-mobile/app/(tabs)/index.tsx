@@ -1,7 +1,9 @@
+// index.tsx
 import React, { useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Alert } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
 import * as Location from 'expo-location';
+import { Ionicons } from '@expo/vector-icons';
 
 type Threat = {
   id: string | null;
@@ -15,33 +17,67 @@ type Threat = {
   distance_km?: number;
 };
 
-// Neighborhood bounding boxes for realistic placement
-const NEIGHBORHOOD_BOUNDS: Record<
-  string,
-  { lat: number; lon: number; lat_delta: number; lon_delta: number }
-> = {
-  "Downtown": { lat: 33.7490, lon: -84.3880, lat_delta: 0.005, lon_delta: 0.005 },
-  "Midtown": { lat: 33.7901, lon: -84.3879, lat_delta: 0.004, lon_delta: 0.004 },
-  "Buckhead": { lat: 33.8443, lon: -84.3733, lat_delta: 0.004, lon_delta: 0.004 },
-  "West End": { lat: 33.7406, lon: -84.4199, lat_delta: 0.004, lon_delta: 0.004 },
-  "Old Fourth Ward": { lat: 33.7621, lon: -84.3649, lat_delta: 0.003, lon_delta: 0.003 },
-  "East Atlanta Village": { lat: 33.7403, lon: -84.3408, lat_delta: 0.003, lon_delta: 0.003 },
-  "Virginia-Highland": { lat: 33.7766, lon: -84.3667, lat_delta: 0.003, lon_delta: 0.003 },
+type SafeZone = {
+  name: string;
+  lat: number;
+  lon: number;
+  type: string;
 };
 
-// Match neighborhood from description
-const matchNeighborhood = (desc: string) => {
-  return Object.keys(NEIGHBORHOOD_BOUNDS).find(n => desc.includes(n)) || null;
+// Safe zones from backend
+const SAFE_ZONES: SafeZone[] = [
+  { name: "GT Police Station", lat: 33.7811, lon: -84.4037, type: "Police Station" },
+  { name: "Emory Hospital - Midtown", lat: 33.76867, lon: -84.38688, type: "Hospital" },
+  { name: "Fire Station - Buckhead", lat: 33.8465, lon: -84.3620, type: "Public" },
+];
+
+// Helper function to prevent marker overlap
+const adjustThreatPositions = (threats: Threat[]): Threat[] => {
+  const MIN_DISTANCE = 0.0015; // Minimum distance between markers (~150m)
+  const adjustedThreats = [...threats];
+  
+  for (let i = 0; i < adjustedThreats.length; i++) {
+    for (let j = i + 1; j < adjustedThreats.length; j++) {
+      const threat1 = adjustedThreats[i];
+      const threat2 = adjustedThreats[j];
+      
+      // Calculate distance between threats
+      const latDiff = Math.abs(threat1.lat - threat2.lat);
+      const lonDiff = Math.abs(threat1.lon - threat2.lon);
+      const distance = Math.sqrt(latDiff * latDiff + lonDiff * lonDiff);
+      
+      // If too close, adjust position
+      if (distance < MIN_DISTANCE) {
+        // Add small offset in a circular pattern based on index
+        const angle = (j * 2 * Math.PI) / adjustedThreats.length;
+        const offset = MIN_DISTANCE * 1.2;
+        
+        adjustedThreats[j] = {
+          ...threat2,
+          lat: threat2.lat + Math.sin(angle) * offset,
+          lon: threat2.lon + Math.cos(angle) * offset,
+        };
+      }
+    }
+  }
+  
+  return adjustedThreats;
 };
 
-// Map threat types in description to numeric severity
-const severityFromDescription = (desc: string): number => {
-  const text = desc.toLowerCase();
-  if (text.includes("shooting")) return 5;
-  if (text.includes("theft")) return 3;
-  if (text.includes("suspicious")) return 2;
-  if (text.includes("vandalism")) return 1;
-  return 1; // default to minimal severity
+// Map threat types to numeric severity (USE BACKEND VALUES WHEN AVAILABLE)
+const severityFromType = (type: string): number => {
+  const severityMap: Record<string, number> = {
+    "Bomb Threat": 5,
+    "Shooting": 5,
+    "Robbery": 4,
+    "Assault": 4,
+    "Theft": 3,
+    "Suspicion": 2,
+    "Vandalism": 1,
+    "Other": 1,
+    "Unknown": 1
+  };
+  return severityMap[type] || 1;
 };
 
 export default function MapScreen() {
@@ -65,7 +101,7 @@ export default function MapScreen() {
 
       try {
         const response = await fetch(
-          `${BACKEND_URL}?lat=${loc.coords.latitude}&lon=${loc.coords.longitude}&radius_km=20&limit=5`
+          `${BACKEND_URL}?lat=${loc.coords.latitude}&lon=${loc.coords.longitude}&radius_km=20&limit=50`
         );
         const data = await response.json();
 
@@ -73,30 +109,33 @@ export default function MapScreen() {
           console.log('Threats fetched:', data.events);
 
           const fetchedThreats = data.events.map((t: any) => {
-            const neighborhood = matchNeighborhood(t.text);
-            const bounds = neighborhood ? NEIGHBORHOOD_BOUNDS[neighborhood] : null;
-
-            // Position
-            const lat = bounds
-              ? bounds.lat + (Math.random() - 0.5) * bounds.lat_delta
-              : Number(t.lat) + (Math.random() - 0.5) * 0.02;
-            const lon = bounds
-              ? bounds.lon + (Math.random() - 0.5) * bounds.lon_delta
-              : Number(t.lon) + (Math.random() - 0.5) * 0.02;
-
-            // Severity from description
-            const severity = severityFromDescription(t.text);
+            // USE BACKEND SEVERITY IF AVAILABLE, OTHERWISE CALCULATE FROM TYPE
+            const severity = t.severity !== undefined && t.severity !== null 
+              ? t.severity 
+              : severityFromType(t.type);
 
             return {
               ...t,
-              lat,
-              lon,
+              lat: Number(t.lat),
+              lon: Number(t.lon),
               severity,
-              neighborhood: neighborhood || t.neighborhood,
             };
           });
 
-          setThreats(fetchedThreats);
+          // Remove duplicates by ID
+          const uniqueThreats = fetchedThreats.reduce((acc: Threat[], current: Threat) => {
+            const duplicate = acc.find(item => item.id === current.id);
+            if (!duplicate) {
+              return [...acc, current];
+            }
+            return acc;
+          }, []);
+
+          // Adjust positions to prevent overlap
+          const adjustedThreats = adjustThreatPositions(uniqueThreats);
+
+          setThreats(adjustedThreats);
+          console.log(`Total unique threats (adjusted for overlap): ${adjustedThreats.length}`);
         } else {
           console.log('Error fetching threats:', data.message);
         }
@@ -126,10 +165,11 @@ export default function MapScreen() {
   }
 
   const getMarkerColor = (threat: Threat) => {
-    if (threat.severity >= 4) return 'red';    // Shooting
-    if (threat.severity >= 2) return 'orange'; // Suspicious
-    if (threat.severity === 1) return 'yellow';  // Vandalism / Other
-    return 'gray';
+    // Use severity for color, not type
+    if (threat.severity >= 4) return 'red';    // Critical: Bomb, Shooting, Robbery, Assault
+    if (threat.severity === 3) return 'orange'; // Theft
+    if (threat.severity === 2) return 'yellow';  // Suspicious activity
+    return 'gray'; // Low severity (Vandalism)
   };
 
   return (
@@ -143,11 +183,26 @@ export default function MapScreen() {
       }}
       showsUserLocation={true}
     >
+      {/* Safe Zone Markers */}
+      {SAFE_ZONES.map((zone, idx) => (
+        <Marker
+          key={`safezone-${idx}`}
+          coordinate={{ latitude: zone.lat, longitude: zone.lon }}
+          title={zone.name}
+          description={zone.type}
+        >
+          <View style={styles.safeZoneMarker}>
+            <Ionicons name="shield-checkmark" size={24} color="#fff" />
+          </View>
+        </Marker>
+      ))}
+
+      {/* Threat Markers (adjusted positions to prevent overlap) */}
       {threats.map((t, index) => (
         <Marker
           key={t.id ?? `${t.lat}-${t.lon}-${t.type}-${index}`}
           coordinate={{ latitude: t.lat, longitude: t.lon }}
-          title={`${t.type} (Severity: ${t.severity})`}
+          title={`${t.type} (Severity: ${t.severity}/5)`}
           description={t.text}
           pinColor={getMarkerColor(t)}
         />
@@ -159,4 +214,16 @@ export default function MapScreen() {
 const styles = StyleSheet.create({
   map: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  safeZoneMarker: {
+    backgroundColor: '#22c55e',
+    padding: 10,
+    borderRadius: 24,
+    borderWidth: 3,
+    borderColor: '#fff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.25,
+    shadowRadius: 4,
+    elevation: 5
+  },
 });

@@ -1,6 +1,7 @@
 # services/mock_crimes_service.py
 import random
 import uuid
+from datetime import datetime
 
 # Predefined neighborhoods in Atlanta with approximate bounding box deltas
 ATL_NEIGHBORHOODS = [
@@ -13,79 +14,119 @@ ATL_NEIGHBORHOODS = [
     {"name": "Virginia-Highland", "lat": 33.7766, "lon": -84.3667, "lat_delta": 0.01, "lon_delta": 0.01},
 ]
 
-THREAT_TYPES = ["Shooting", "Theft", "Suspicion", "Other"]
+# UPDATED: More specific threat types (NO "Other")
+THREAT_TYPES = ["Shooting", "Theft", "Robbery", "Assault", "Suspicion", "Vandalism"]
 
-# Optional: neighborhood-specific descriptions
+# UPDATED: More realistic neighborhood-specific descriptions with proper threat types
 NEIGHBORHOOD_DESCRIPTIONS = {
     "Downtown": [
-        "Suspicious activity reported in Downtown",
-        "Theft reported in Downtown",
-        "Shooting reported near City Hall"
+        ("Shooting reported near City Hall", "Shooting"),
+        ("Armed robbery at convenience store", "Robbery"),
+        ("Assault reported in parking garage", "Assault"),
+        ("Vehicle theft reported on Peachtree St", "Theft"),
     ],
     "Midtown": [
-        "Suspicious behavior observed in Midtown",
-        "Theft reported near Arts Center",
-        "Vandalism reported in Midtown"
+        ("Suspicious behavior observed near Arts Center", "Suspicion"),
+        ("Package theft from apartment building", "Theft"),
+        ("Vandalism reported at MARTA station", "Vandalism"),
+        ("Assault near Piedmont Park", "Assault"),
     ],
     "Buckhead": [
-        "Shooting reported in Buckhead",
-        "Theft reported in Buckhead Mall",
-        "Suspicious vehicle in Buckhead"
+        ("Shooting reported in Buckhead Village", "Shooting"),
+        ("Armed robbery at Lenox Square Mall", "Robbery"),
+        ("Luxury vehicle theft in parking deck", "Theft"),
+        ("Suspicious vehicle circling neighborhood", "Suspicion"),
     ],
     "West End": [
-        "Suspicious activity reported in West End",
-        "Theft reported in West End",
-        "Vandalism reported in West End"
+        ("Assault reported on Lee Street", "Assault"),
+        ("Theft from parked vehicle", "Theft"),
+        ("Vandalism at community center", "Vandalism"),
+        ("Suspicious activity near West End Mall", "Suspicion"),
     ],
     "Old Fourth Ward": [
-        "Suspicious activity reported in Old Fourth Ward",
-        "Theft reported in Old Fourth Ward",
-        "Shooting reported in Old Fourth Ward"
+        ("Shooting reported on Boulevard", "Shooting"),
+        ("Armed robbery near Ponce City Market", "Robbery"),
+        ("Bicycle theft reported", "Theft"),
+        ("Suspicious person loitering", "Suspicion"),
     ],
     "East Atlanta Village": [
-        "Suspicious activity reported in East Atlanta Village",
-        "Theft reported in East Atlanta Village",
-        "Vandalism reported in East Atlanta Village"
+        ("Assault in EAV parking lot", "Assault"),
+        ("Break-in and theft at local business", "Theft"),
+        ("Vandalism on Flat Shoals Ave", "Vandalism"),
+        ("Shooting reported near Glenwood", "Shooting"),
     ],
     "Virginia-Highland": [
-        "Suspicious activity reported in Virginia-Highland",
-        "Theft reported in Virginia-Highland",
-        "Shooting reported in Virginia-Highland"
+        ("Vehicle theft on Virginia Ave", "Theft"),
+        ("Assault reported near Highland Tap", "Assault"),
+        ("Suspicious activity in residential area", "Suspicion"),
+        ("Shooting near Amsterdam Ave", "Shooting"),
     ],
 }
 
-# Map threat types to severity ranges
+# Map threat types to severity
 THREAT_SEVERITY_MAP = {
-    "Shooting": (4, 5),
-    "Theft": (2, 3),
-    "Suspicion": (2, 2),
-    "Other": (1, 1),
+    "Shooting": 5,
+    "Bomb Threat": 5,
+    "Robbery": 4,
+    "Assault": 4,
+    "Theft": 3,
+    "Suspicion": 2,
+    "Vandalism": 1,
 }
 
+# FIXED: Use consistent ID for Klaus bomb threat
+KLAUS_THREAT_ID = "klaus-bomb-threat-2025"
+
+def create_klaus_bomb_threat():
+    """
+    Create a high-severity bomb threat at Klaus Advanced Computing Building, Georgia Tech.
+    EXACT ADDRESS: 266 Ferst Dr NW, Atlanta, GA 30332
+    COORDINATES: 33.7770° N, 84.3958° W
+    """
+    return {
+        "id": KLAUS_THREAT_ID,  # Fixed ID to prevent duplicates
+        "text": "🚨 BOMB THREAT - Klaus Advanced Computing Building - EVACUATE IMMEDIATELY",
+        "neighborhood": "Georgia Tech Campus",
+        "lat": 33.7770,  # EXACT Klaus Building location
+        "lon": -84.3958,  # EXACT Klaus Building location
+        "type": "Bomb Threat",
+        "severity": 5,  # Maximum severity
+        "source": "Georgia Tech Police Department",
+        "timestamp": datetime.utcnow().isoformat(),
+        "address": "266 Ferst Dr NW, Atlanta, GA 30332"
+    }
+
 # Generate mock crimes
-def generate_mock_crimes(count=5):
+def generate_mock_crimes(count=5, include_klaus_threat=True):
+    """
+    Generate mock crimes across Atlanta neighborhoods.
+    Uses realistic crime descriptions with proper threat classifications.
+    
+    Args:
+        count: Number of random crimes to generate
+        include_klaus_threat: If True, adds Klaus bomb threat to the list
+    """
     crimes = []
-    neighborhoods = random.sample(ATL_NEIGHBORHOODS, count)  # ensure unique neighborhoods
+    
+    # Add Klaus bomb threat first if requested
+    if include_klaus_threat:
+        klaus_threat = create_klaus_bomb_threat()
+        crimes.append(klaus_threat)
+        print(f"⚠️ CRITICAL: Added Klaus bomb threat at EXACT location (33.7770, -84.3958)")
+    
+    # Generate random crimes
+    neighborhoods = random.sample(ATL_NEIGHBORHOODS, min(count, len(ATL_NEIGHBORHOODS)))
 
     for neighborhood in neighborhoods:
-        threat_type = random.choice(THREAT_TYPES)
-
-        # Assign severity based on type
-        if threat_type == "Shooting":
-            severity = random.randint(4, 5)
-        elif threat_type == "Theft":
-            severity = random.randint(2, 3)
-        elif threat_type == "Suspicion":
-            severity = 2
-        else:  # Other
-            severity = 1
-
-        # Pick a description for the neighborhood
-        description = random.choice(
-            NEIGHBORHOOD_DESCRIPTIONS.get(
-                neighborhood["name"], [f"{threat_type} reported in {neighborhood['name']}"]
-            )
+        # Pick a description with its appropriate threat type
+        description_options = NEIGHBORHOOD_DESCRIPTIONS.get(
+            neighborhood["name"], 
+            [("Suspicious activity reported", "Suspicion")]
         )
+        description_text, threat_type = random.choice(description_options)
+        
+        # Get severity based on threat type
+        severity = THREAT_SEVERITY_MAP.get(threat_type, 2)
 
         # Randomize location inside neighborhood bounding box
         lat = float(
@@ -97,26 +138,45 @@ def generate_mock_crimes(count=5):
 
         crime = {
             "id": str(uuid.uuid4()),
-            "text": description,
+            "text": f"{description_text} in {neighborhood['name']}",
             "neighborhood": neighborhood["name"],
             "lat": lat,
             "lon": lon,
             "type": threat_type,
             "severity": severity,
             "source": "MockCrimeService",
+            "timestamp": datetime.utcnow().isoformat()
         }
         crimes.append(crime)
 
     return crimes
 
 
-
-
 # Save generated mock crimes to Firestore
 def save_mock_crimes_to_firestore(db, crimes, collection_name="threats"):
+    """Save mock crimes to Firestore with proper error handling and duplicate prevention"""
+    saved_count = 0
     for crime in crimes:
         try:
+            # Check if Klaus threat already exists
+            if crime.get("id") == KLAUS_THREAT_ID:
+                existing = db.collection(collection_name).document(KLAUS_THREAT_ID).get()
+                if existing.exists:
+                    print(f"✓ Klaus bomb threat already exists in database - skipping duplicate")
+                    saved_count += 1
+                    continue
+            
+            # Use the crime's ID as the document ID for consistency
             db.collection(collection_name).document(crime["id"]).set(crime)
-            print(f"✅ Saved mock crime: {crime['text']} ({crime['severity']})")
+            
+            if crime.get("type") == "Bomb Threat":
+                print(f"🚨 CRITICAL THREAT SAVED: {crime['text'][:60]}... at ({crime['lat']}, {crime['lon']}) (Severity: {crime['severity']})")
+            else:
+                print(f"✅ Saved mock crime: {crime['type']} - {crime['text'][:50]}... (Severity: {crime['severity']})")
+            
+            saved_count += 1
         except Exception as e:
             print(f"❌ Error saving mock crime {crime['id']}: {e}")
+    
+    print(f"📊 Successfully saved {saved_count}/{len(crimes)} mock crimes to Firestore")
+    return saved_count
