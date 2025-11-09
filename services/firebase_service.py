@@ -1,3 +1,4 @@
+# services/firebase_service.py
 import firebase_admin
 from firebase_admin import credentials, firestore
 import os
@@ -16,12 +17,14 @@ db = firestore.client()
 # 🔹 RESET COLLECTION
 # =====================================
 def reset_threats_collection():
-    """Deletes all documents in the 'threats' collection."""
-    print("Resetting Firestore threats collection...")
+    """Deletes all documents in the 'threats' collection to prevent duplicates."""
+    print("🗑️ Resetting Firestore threats collection...")
     docs = db.collection(THREATS_COLLECTION).stream()
+    deleted_count = 0
     for doc in docs:
         db.collection(THREATS_COLLECTION).document(doc.id).delete()
-    print("Firestore threats collection reset complete.")
+        deleted_count += 1
+    print(f"✅ Firestore threats collection reset complete. Deleted {deleted_count} documents.")
 
 # =====================================
 # 🔹 IMPROVED THREAT CLASSIFIER (NO "Other")
@@ -65,9 +68,13 @@ def classify_threat(text: str) -> str:
     return "Suspicion"
 
 # =====================================
-# 🔹 SAVE TO FIRESTORE
+# 🔹 SAVE TO FIRESTORE (FIXED - NO DUPLICATES)
 # =====================================
-def save_threat(text: str, threat_type: str = "Unknown", lat=None, lon=None, severity=None, neighborhood=None, source=None):
+def save_threat(text: str, threat_type: str = "Unknown", lat=None, lon=None, severity=None, neighborhood=None, source=None, threat_id=None):
+    """
+    Save threat to Firestore with duplicate prevention.
+    Uses threat_id if provided (e.g., for Klaus threat), otherwise generates new ID.
+    """
     # If threat_type is Unknown, classify it
     if threat_type == "Unknown" or not threat_type:
         threat_type = classify_threat(text)
@@ -76,7 +83,7 @@ def save_threat(text: str, threat_type: str = "Unknown", lat=None, lon=None, sev
     if severity is None:
         severity = get_severity_for_threat_type(threat_type)
     
-    doc_ref = db.collection("threats").add({
+    threat_data = {
         "text": text,
         "type": threat_type,
         "lat": lat,
@@ -85,7 +92,30 @@ def save_threat(text: str, threat_type: str = "Unknown", lat=None, lon=None, sev
         "neighborhood": neighborhood,
         "source": source,
         "timestamp": firestore.SERVER_TIMESTAMP,
-    })
+    }
+    
+    # If threat_id provided (e.g., Klaus threat), use it to prevent duplicates
+    if threat_id:
+        threat_data["id"] = threat_id
+        doc_ref = db.collection("threats").document(threat_id)
+        
+        # Check if already exists
+        if doc_ref.get().exists:
+            print(f"✓ Threat {threat_id} already exists - skipping duplicate")
+            return threat_type
+        
+        doc_ref.set(threat_data)
+        print(f"✅ Saved threat with fixed ID: {threat_id}")
+    else:
+        # Generate new document with auto-ID
+        doc_ref = db.collection("threats").add(threat_data)
+        generated_id = doc_ref[1].id
+        
+        # Update the document with its own ID
+        db.collection("threats").document(generated_id).update({"id": generated_id})
+        threat_data["id"] = generated_id
+        print(f"✅ Saved new threat with auto-generated ID: {generated_id}")
+    
     return threat_type
 
 def get_severity_for_threat_type(threat_type: str) -> int:

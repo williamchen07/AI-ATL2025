@@ -27,15 +27,15 @@ NEWS_ENDPOINT = "https://newsapi.org/v2/everything"
 ATL_POLICE_FEED = "https://data.atlantaga.gov/resource/3if7-3rjm.json"
 GTPD_RSS_FEED = "https://police.gatech.edu/alerts/feed"
 
-# Local RSS feeds (Atlanta + Georgia Tech + new)
+# Local RSS feeds (Atlanta + Georgia Tech + Atlanta PD Open Data)
 RSS_FEEDS = [
     "https://www.ajc.com/rss/feed/",  
     "https://www.wsbtv.com/feed/",    
     "https://www.11alive.com/feeds/rssFeed",  
     "https://news.gatech.edu/rss",    
     GTPD_RSS_FEED,                    
-    "https://www.atlantadailyworld.com/feed",  
-    "https://www.atlantapd.org/Home/Components/RssFeeds/RssFeed/View?ctID=5&cateIDs=25"  
+    "https://www.atlantadailyworld.com/feed",
+    "https://opendata.atlantapd.org/api/feed/rss/2.0"  # NEW: Atlanta PD Open Data RSS
 ]
 
 # =====================================
@@ -114,6 +114,7 @@ def fetch_police_feed():
 
 # =====================================
 # 🔹 NEWSAPI FETCHER (City-specific)
+# NOTE: NewsAPI events will NOT be shown on frontend
 # =====================================
 def fetch_newsapi_events(city: str, query: str = "crime OR fire OR shooting", page_size: int = 10):
     events = []
@@ -140,13 +141,13 @@ def fetch_newsapi_events(city: str, query: str = "crime OR fire OR shooting", pa
                 events.append({
                     "id": f"news-{i}",
                     "text": text,
-                    "source": article.get("source", {}).get("name", ""),
+                    "source": "NewsAPI",  # Mark as NewsAPI
                     "published": article.get("publishedAt", ""),
                     "type": threat_type
                 })
     except Exception as e:
         print(f"Error fetching NewsAPI events: {e}")
-    print(f"NewsAPI events fetched: {len(events)}")
+    print(f"NewsAPI events fetched: {len(events)} (will NOT be shown on frontend)")
     return events
 
 # =====================================

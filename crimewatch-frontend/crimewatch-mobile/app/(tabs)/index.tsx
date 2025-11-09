@@ -1,4 +1,4 @@
-// index.tsx
+// app/(tabs)/index.tsx
 import React, { useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, Alert } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
@@ -33,7 +33,7 @@ const SAFE_ZONES: SafeZone[] = [
 
 // Helper function to prevent marker overlap
 const adjustThreatPositions = (threats: Threat[]): Threat[] => {
-  const MIN_DISTANCE = 0.0015; // Minimum distance between markers (~150m)
+  const MIN_DISTANCE = 0.002; // Minimum distance between markers (~200m)
   const adjustedThreats = [...threats];
   
   for (let i = 0; i < adjustedThreats.length; i++) {
@@ -50,7 +50,7 @@ const adjustThreatPositions = (threats: Threat[]): Threat[] => {
       if (distance < MIN_DISTANCE) {
         // Add small offset in a circular pattern based on index
         const angle = (j * 2 * Math.PI) / adjustedThreats.length;
-        const offset = MIN_DISTANCE * 1.2;
+        const offset = MIN_DISTANCE * 1.5;
         
         adjustedThreats[j] = {
           ...threat2,
@@ -108,21 +108,27 @@ export default function MapScreen() {
         if (data.status === 'success') {
           console.log('Threats fetched:', data.events);
 
-          const fetchedThreats = data.events.map((t: any) => {
-            // USE BACKEND SEVERITY IF AVAILABLE, OTHERWISE CALCULATE FROM TYPE
-            const severity = t.severity !== undefined && t.severity !== null 
-              ? t.severity 
-              : severityFromType(t.type);
+          // FILTER: Only show MockCrimeService and GTPD threats (NO NewsAPI)
+          const fetchedThreats = data.events
+            .filter((t: any) => 
+              (t.source === 'MockCrimeService' || t.source === 'Georgia Tech Police Department') &&
+              t.source !== 'NewsAPI'
+            )
+            .map((t: any) => {
+              // USE BACKEND SEVERITY IF AVAILABLE, OTHERWISE CALCULATE FROM TYPE
+              const severity = t.severity !== undefined && t.severity !== null 
+                ? t.severity 
+                : severityFromType(t.type);
 
-            return {
-              ...t,
-              lat: Number(t.lat),
-              lon: Number(t.lon),
-              severity,
-            };
-          });
+              return {
+                ...t,
+                lat: Number(t.lat),
+                lon: Number(t.lon),
+                severity,
+              };
+            });
 
-          // Remove duplicates by ID
+          // Remove duplicates by ID (especially for Klaus threat)
           const uniqueThreats = fetchedThreats.reduce((acc: Threat[], current: Threat) => {
             const duplicate = acc.find(item => item.id === current.id);
             if (!duplicate) {
@@ -135,7 +141,7 @@ export default function MapScreen() {
           const adjustedThreats = adjustThreatPositions(uniqueThreats);
 
           setThreats(adjustedThreats);
-          console.log(`Total unique threats (adjusted for overlap): ${adjustedThreats.length}`);
+          console.log(`Total unique mock threats (adjusted for overlap, no duplicates): ${adjustedThreats.length}`);
         } else {
           console.log('Error fetching threats:', data.message);
         }
@@ -197,7 +203,7 @@ export default function MapScreen() {
         </Marker>
       ))}
 
-      {/* Threat Markers (adjusted positions to prevent overlap) */}
+      {/* Threat Markers (adjusted positions to prevent overlap, no duplicates) */}
       {threats.map((t, index) => (
         <Marker
           key={t.id ?? `${t.lat}-${t.lon}-${t.type}-${index}`}

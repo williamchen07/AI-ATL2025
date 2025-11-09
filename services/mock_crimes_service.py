@@ -154,20 +154,26 @@ def generate_mock_crimes(count=5, include_klaus_threat=True):
 
 # Save generated mock crimes to Firestore
 def save_mock_crimes_to_firestore(db, crimes, collection_name="threats"):
-    """Save mock crimes to Firestore with proper error handling and duplicate prevention"""
+    """
+    Save mock crimes to Firestore with proper error handling and duplicate prevention.
+    Uses document ID to prevent duplicates (especially for Klaus threat).
+    """
     saved_count = 0
     for crime in crimes:
         try:
+            # Use the crime's ID as the document ID for consistency
+            doc_id = crime["id"]
+            
             # Check if Klaus threat already exists
-            if crime.get("id") == KLAUS_THREAT_ID:
+            if doc_id == KLAUS_THREAT_ID:
                 existing = db.collection(collection_name).document(KLAUS_THREAT_ID).get()
                 if existing.exists:
                     print(f"✓ Klaus bomb threat already exists in database - skipping duplicate")
                     saved_count += 1
                     continue
             
-            # Use the crime's ID as the document ID for consistency
-            db.collection(collection_name).document(crime["id"]).set(crime)
+            # Use set() instead of add() with document ID to prevent duplicates
+            db.collection(collection_name).document(doc_id).set(crime)
             
             if crime.get("type") == "Bomb Threat":
                 print(f"🚨 CRITICAL THREAT SAVED: {crime['text'][:60]}... at ({crime['lat']}, {crime['lon']}) (Severity: {crime['severity']})")

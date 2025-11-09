@@ -13,43 +13,22 @@ OPENROUTESERVICE_API_KEY = os.getenv("OPENROUTESERVICE_API_KEY")
 # Walking speed for evacuation time calculation
 WALKING_SPEED_KMH = 5.0  # Average walking speed: 5 km/h
 
-def decode_polyline(encoded):
-    """Decode a polyline string into a list of [lon, lat] coordinates."""
-    coordinates = []
-    index = 0
-    lat = 0
-    lon = 0
+def calculate_route_distance(route):
+    """
+    Calculate total distance along the route path in km.
+    Sums up distances between consecutive waypoints.
+    """
+    if not route or len(route) < 2:
+        return 0.0
     
-    while index < len(encoded):
-        # Decode latitude
-        result = 0
-        shift = 0
-        while True:
-            b = ord(encoded[index]) - 63
-            index += 1
-            result |= (b & 0x1f) << shift
-            shift += 5
-            if b < 0x20:
-                break
-        dlat = ~(result >> 1) if (result & 1) else (result >> 1)
-        lat += dlat
-        
-        # Decode longitude
-        result = 0
-        shift = 0
-        while True:
-            b = ord(encoded[index]) - 63
-            index += 1
-            result |= (b & 0x1f) << shift
-            shift += 5
-            if b < 0x20:
-                break
-        dlon = ~(result >> 1) if (result & 1) else (result >> 1)
-        lon += dlon
-        
-        coordinates.append([lon / 1e5, lat / 1e5])
+    total_distance = 0.0
+    for i in range(len(route) - 1):
+        start = (route[i]["lat"], route[i]["lon"])
+        end = (route[i+1]["lat"], route[i+1]["lon"])
+        segment_distance = geodesic(start, end).km
+        total_distance += segment_distance
     
-    return coordinates
+    return total_distance
 
 
 def get_road_route(start_lat, start_lon, end_lat, end_lon, avoid_points=None):
@@ -145,7 +124,8 @@ def get_road_route(start_lat, start_lon, end_lat, end_lon, avoid_points=None):
                 
                 # Convert from [lon, lat] to [lat, lon] and sample waypoints
                 route = []
-                step = max(1, len(coordinates_list) // 30)  # Get ~30 waypoints for smooth route
+                # Sample more points for smoother, more detailed route following
+                step = max(1, len(coordinates_list) // 50)  # Get ~50 waypoints for detailed route
                 
                 for i in range(0, len(coordinates_list), step):
                     lon, lat = coordinates_list[i]
@@ -156,14 +136,16 @@ def get_road_route(start_lat, start_lon, end_lat, end_lon, avoid_points=None):
                 if route[-1] != {"lat": lat, "lon": lon}:
                     route.append({"lat": lat, "lon": lon})
                 
-                # Get distance and duration from properties
+                # Calculate ACTUAL distance along the route path
+                distance_km = calculate_route_distance(route)
+                
+                # Get duration from properties (OpenRouteService provides walking time)
                 properties = feature.get("properties", {})
                 summary = properties.get("summary", {})
-                distance_km = summary.get("distance", 0) / 1000
                 duration_seconds = summary.get("duration", 0)
                 duration_min = max(5, int(duration_seconds / 60))  # At least 5 minutes
                 
-                print(f"✅ Got ROAD-FOLLOWING route: {len(route)} waypoints, {distance_km:.1f}km, ~{duration_min}min")
+                print(f"✅ Got ROAD-FOLLOWING route: {len(route)} waypoints, {distance_km:.1f}km, ~{duration_min}min walking")
                 
                 return {
                     "route": route,
@@ -204,10 +186,18 @@ def generate_safe_route(user_lat, user_lon, threats):
     print(f"   To: {safe_zone['name']} at ({safe_zone['lat']:.4f}, {safe_zone['lon']:.4f})")
     print(f"   Threats to consider: {len(threats)}")
     
+    # Filter to only consider MockCrimeService threats (same as frontend)
+    mock_threats = [
+        t for t in threats 
+        if t.get("source") in ["MockCrimeService", "Georgia Tech Police Department"]
+    ]
+    
+    print(f"   Mock threats (same as shown on map): {len(mock_threats)}")
+    
     # Identify high-severity threats to avoid (severity >= 4)
     high_severity_threats = [
         (t["lat"], t["lon"], t.get("severity", 1)) 
-        for t in threats 
+        for t in mock_threats 
         if t.get("severity", 1) >= 4
     ]
     
@@ -225,7 +215,7 @@ def generate_safe_route(user_lat, user_lon, threats):
         distance_km = road_route_result["distance_km"]
         duration_minutes = road_route_result["duration_minutes"]
         uses_roads = True
-        print("✅ Using road-following route from OpenRouteService")
+        print("✅ Using road-following route from OpenRouteService (WALKING)")
     else:
         # Fallback: Simple direct route with walking speed
         print("🔄 Using fallback: direct route")
@@ -234,14 +224,15 @@ def generate_safe_route(user_lat, user_lon, threats):
             {"lat": safe_zone["lat"], "lon": safe_zone["lon"]}
         ]
         
-        distance_km = geodesic(
-            (user_lat, user_lon), 
-            (safe_zone["lat"], safe_zone["lon"])
-        ).km
+        # Calculate distance along the path (even if it's just 2 points)
+        distance_km = calculate_route_distance(route)
         
         # Calculate walking time: distance / walking_speed * 60 minutes
         duration_minutes = max(5, int((distance_km / WALKING_SPEED_KMH) * 60))
         uses_roads = False
+    
+    print(f"📏 Total route distance: {distance_km:.2f}km")
+    print(f"⏱️ Estimated walking time: {duration_minutes}min")
     
     return {
         "safe_zone": safe_zone,
@@ -254,19 +245,10 @@ def generate_safe_route(user_lat, user_lon, threats):
     }
 
 
-def calculate_route_distance(route):
-    """Calculate total distance of a route in km"""
-    total_distance = 0
-    for i in range(len(route) - 1):
-        start = (route[i]["lat"], route[i]["lon"])
-        end = (route[i+1]["lat"], route[i+1]["lon"])
-        total_distance += geodesic(start, end).km
-    return total_distance
-
-
 def is_user_in_danger(user_lat, user_lon, threats, danger_radius_km=2.0):
     """
     Check if user is within danger zone of any high-severity threat.
+    Only considers MockCrimeService threats (same as frontend).
     
     Args:
         user_lat, user_lon: User's location
@@ -277,10 +259,17 @@ def is_user_in_danger(user_lat, user_lon, threats, danger_radius_km=2.0):
         Dict with in_danger (bool), nearest_threat, distance_km, danger_level
     """
     user_location = (user_lat, user_lon)
+    
+    # Filter to only mock threats (same as frontend)
+    mock_threats = [
+        t for t in threats 
+        if t.get("source") in ["MockCrimeService", "Georgia Tech Police Department"]
+    ]
+    
     nearest_threat = None
     min_distance = float('inf')
     
-    for threat in threats:
+    for threat in mock_threats:
         threat_location = (threat["lat"], threat["lon"])
         distance = geodesic(user_location, threat_location).km
         

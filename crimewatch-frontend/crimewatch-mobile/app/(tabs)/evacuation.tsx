@@ -24,6 +24,7 @@ type Threat = {
   severity: number;
   text: string;
   distance_km: number;
+  source?: string;
 };
 
 type SafeZone = {
@@ -54,34 +55,37 @@ const SAFE_ZONES: SafeZone[] = [
   { name: "Fire Station - Buckhead", lat: 33.8465, lon: -84.3620, type: "Public" },
 ];
 
-// Helper function to calculate route distance
-const calculateRouteDistance = (route: Array<{ lat: number; lon: number }>) => {
-  if (!route || route.length < 2) return 0;
+// Helper function to prevent marker overlap
+const adjustThreatPositions = (threats: Threat[]): Threat[] => {
+  const MIN_DISTANCE = 0.002; // Minimum distance between markers (~200m)
+  const adjustedThreats = [...threats];
   
-  let totalDistance = 0;
-  for (let i = 0; i < route.length - 1; i++) {
-    const start = route[i];
-    const end = route[i + 1];
-    
-    // Haversine formula for distance in km
-    const R = 6371; // Earth's radius in km
-    const dLat = (end.lat - start.lat) * Math.PI / 180;
-    const dLon = (end.lon - start.lon) * Math.PI / 180;
-    const a = 
-      Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-      Math.cos(start.lat * Math.PI / 180) * Math.cos(end.lat * Math.PI / 180) *
-      Math.sin(dLon / 2) * Math.sin(dLon / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-    totalDistance += R * c;
+  for (let i = 0; i < adjustedThreats.length; i++) {
+    for (let j = i + 1; j < adjustedThreats.length; j++) {
+      const threat1 = adjustedThreats[i];
+      const threat2 = adjustedThreats[j];
+      
+      // Calculate distance between threats
+      const latDiff = Math.abs(threat1.lat - threat2.lat);
+      const lonDiff = Math.abs(threat1.lon - threat2.lon);
+      const distance = Math.sqrt(latDiff * latDiff + lonDiff * lonDiff);
+      
+      // If too close, adjust position
+      if (distance < MIN_DISTANCE) {
+        // Add offset in a circular pattern based on index
+        const angle = (j * 2 * Math.PI) / adjustedThreats.length;
+        const offset = MIN_DISTANCE * 1.5;
+        
+        adjustedThreats[j] = {
+          ...threat2,
+          lat: threat2.lat + Math.sin(angle) * offset,
+          lon: threat2.lon + Math.cos(angle) * offset,
+        };
+      }
+    }
   }
   
-  return totalDistance;
-};
-
-// Calculate walking time based on distance (5 km/h average walking speed)
-const calculateWalkingTime = (distanceKm: number) => {
-  const walkingSpeedKmh = 5.0;
-  return Math.max(5, Math.round((distanceKm / walkingSpeedKmh) * 60));
+  return adjustedThreats;
 };
 
 export default function EvacuationScreen() {
@@ -91,6 +95,7 @@ export default function EvacuationScreen() {
   const [generatingRoute, setGeneratingRoute] = useState(false);
   const [buttonScale] = useState(new Animated.Value(1));
   const [threats, setThreats] = useState<Threat[]>([]);
+  const [hasGeneratedRoute, setHasGeneratedRoute] = useState(false);
 
   const BACKEND_URL = 'http://143.215.61.169:8000';
 
@@ -140,8 +145,26 @@ export default function EvacuationScreen() {
       const data = await response.json();
 
       if (data.status === 'success') {
-        setThreats(data.events);
-        console.log(`📍 Fetched ${data.events.length} threats for evacuation map`);
+        // FILTER: Only show MockCrimeService and GTPD threats (NO NewsAPI)
+        const mockThreats = data.events.filter((event: Threat) => 
+          (event.source === 'MockCrimeService' || event.source === 'Georgia Tech Police Department') &&
+          event.source !== 'NewsAPI'
+        );
+        
+        // Remove duplicates by ID (especially for Klaus threat)
+        const uniqueThreats = mockThreats.reduce((acc: Threat[], current: Threat) => {
+          const duplicate = acc.find(item => item.id === current.id);
+          if (!duplicate) {
+            return [...acc, current];
+          }
+          return acc;
+        }, []);
+        
+        // Adjust positions to prevent overlap
+        const adjustedThreats = adjustThreatPositions(uniqueThreats);
+        
+        setThreats(adjustedThreats);
+        console.log(`📍 Fetched ${adjustedThreats.length} mock threats for evacuation map (no duplicates)`);
       }
     } catch (err: any) {
       console.error('Error fetching threats:', err);
@@ -170,10 +193,10 @@ export default function EvacuationScreen() {
       const data = await response.json();
 
       if (data.status === 'success') {
-        // Ensure route starts from current location
+        // Use the route from backend (should follow roads via OpenRouteService)
         let route = data.route;
         
-        // Check if first waypoint is our current location, if not, prepend it
+        // Ensure route starts from current location
         if (route.length > 0) {
           const firstPoint = route[0];
           const distanceToFirst = Math.sqrt(
@@ -193,30 +216,32 @@ export default function EvacuationScreen() {
           ];
         }
         
-        // Calculate ACTUAL route distance from current location
-        const actualDistance = calculateRouteDistance(route);
+        // Use backend distance and time values (already calculated from current location)
+        const distanceKm = data.total_distance_km;
+        const walkingTime = data.eta_minutes;
         
-        // Calculate ACTUAL walking time based on distance
-        const actualWalkingTime = calculateWalkingTime(actualDistance);
+        console.log(`📏 Route received from backend: ${route.length} waypoints`);
+        console.log(`🚶 Uses roads: ${data.uses_roads ? 'Yes' : 'No (fallback)'}`);
+        console.log(`📍 Distance from current location: ${distanceKm.toFixed(2)} km`);
+        console.log(`⏱️ Walking time: ${walkingTime} minutes`);
         
-        console.log(`📏 Route distance from current location: ${actualDistance.toFixed(2)} km`);
-        console.log(`⏱️ Estimated walking time: ${actualWalkingTime} minutes`);
-        
-        // Update route data with calculated values
+        // Update route data with backend values
         const updatedData = {
           ...data,
           route: route,
-          total_distance_km: actualDistance,
-          eta_minutes: actualWalkingTime
+          total_distance_km: distanceKm,
+          eta_minutes: walkingTime
         };
         
         setRouteData(updatedData);
+        setHasGeneratedRoute(true);
         
         Alert.alert(
           '✅ Evacuation Route Generated',
           `Route to ${data.safe_zone.name} is ready.\n` +
-          `Distance: ${(actualDistance * 0.621371).toFixed(1)} miles\n` +
-          `Walking time: ${actualWalkingTime} minutes`,
+          `Distance: ${(distanceKm * 0.621371).toFixed(1)} miles\n` +
+          `Walking time: ${walkingTime} minutes\n` +
+          `${data.uses_roads ? '✓ Follows roads' : '⚠️ Direct route (roads unavailable)'}`,
           [{ text: 'OK' }]
         );
       } else {
@@ -333,7 +358,7 @@ export default function EvacuationScreen() {
           </Marker>
         )}
 
-        {/* Threat Markers with Danger Zones */}
+        {/* Threat Markers with Danger Zones (adjusted positions) */}
         {threats.map((threat, idx) => (
           <React.Fragment key={threat.id || idx}>
             <Circle
@@ -403,7 +428,7 @@ export default function EvacuationScreen() {
             <>
               <Ionicons name="navigate" size={24} color="#fff" />
               <Text style={styles.fabText}>
-                {routeData ? 'Regenerate Route' : 'Generate Evacuation Route'}
+                {hasGeneratedRoute ? 'Regenerate Route' : 'Generate Evacuation Route'}
               </Text>
             </>
           )}
