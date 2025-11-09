@@ -5,6 +5,8 @@ from routes.evacuation_routes import router as evacuation_router
 from routes.threat_routes import process_threats
 from services.routes_service import compute_route_with_threats
 from services.safe_zones import get_nearest_safe_zone
+from utils.location import get_current_location
+
 
 app = FastAPI(title="Crime Watch AI")
 
@@ -18,6 +20,11 @@ app.include_router(evacuation_router, prefix="/evacuation")
 def root():
     return {"message": "Crime Watch AI is running!"}
 
+
+@app.get("/current-location")
+def current_location():
+    lat, lon = get_current_location()
+    return {"lat": lat, "lon": lon}
 
 # Auto-trigger threat processing on startup
 @app.on_event("startup")
