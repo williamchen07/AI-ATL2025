@@ -41,11 +41,16 @@ def classify_threat(text: str) -> str:
 # =====================================
 # 🔹 SAVE TO FIRESTORE
 # =====================================
-def save_threat(text: str):
-    """Saves a threat to Firestore with auto-generated document ID."""
-    threat_type = classify_threat(text)
-    db.collection(THREATS_COLLECTION).document().set({
+def save_threat(text: str, threat_type: str = "Unknown", lat=None, lon=None, severity=None, neighborhood=None, source=None):
+    doc_ref = db.collection("threats").add({
         "text": text,
-        "type": threat_type
+        "type": threat_type,
+        "lat": lat,
+        "lon": lon,
+        "severity": severity,
+        "neighborhood": neighborhood,
+        "source": source,
+        "timestamp": firestore.SERVER_TIMESTAMP,
     })
     return threat_type
+

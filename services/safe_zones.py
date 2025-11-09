@@ -5,6 +5,7 @@ SAFE_ZONES = [
     {"name": "Police Station - Midtown", "lat": 33.7901, "lon": -84.3879, "type": "Police Station"},
     {"name": "Hospital - Downtown", "lat": 33.7589, "lon": -84.3896, "type": "Hospital"},
     {"name": "Mall - Buckhead", "lat": 33.8443, "lon": -84.3733, "type": "Public"},
+
 ]
 
 def haversine(lat1, lon1, lat2, lon2):
